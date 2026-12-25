@@ -58,14 +58,15 @@ internal class DefaultProfileRepository @Inject constructor(
         row?.run { User(uuid, name, email, role, Instant.fromEpochMilliseconds(createdAt)) }
     }.distinctUntilChanged()
 
-    override suspend fun refresh() = fetch { api.me() }
+    override suspend fun refresh() = fetch { api.me(it) }
 
-    override suspend fun update(name: String, email: String) = fetch { api.update(ProfileRequest(name, email)) }
+    override suspend fun update(name: String, email: String) = fetch { api.update(it, ProfileRequest(name, email)) }
 
-    private suspend fun fetch(call: suspend () -> UserResponse): Outcome<Unit> = oneAtATime.withLock {
-        outcomeOf(json) {
-            val session = store.current() ?: throw SessionEndedException()
-            val user = call()
+    private suspend fun fetch(call: suspend (Session) -> UserResponse): Outcome<Unit> = outcomeOf(json) {
+        // Before the lock: whoever has signed in while this waited for its turn did not ask for it.
+        val session = store.current() ?: throw SessionEndedException()
+        oneAtATime.withLock {
+            val user = call(session)
             if (dao.updateUser(session.id, user.name, user.email, user.role) == 0) throw SessionEndedException()
         }
     }

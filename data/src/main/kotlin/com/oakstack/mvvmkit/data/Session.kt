@@ -86,21 +86,24 @@ internal class Tokens @Inject constructor(
     private val refreshing = Mutex()
 
     /**
+     * @param sessionId only a token of this session is any good. Somebody else may have signed in meanwhile.
      * @param rejected a token that the server did not accept, although it should still be valid here
      * @throws SessionEndedException if the user has to sign in again
      * @throws IOException if no new token could be fetched now. The session stays.
      */
-    suspend fun valid(rejected: String? = null): String {
-        usable(store.current(), rejected)?.let { return it }
+    suspend fun valid(sessionId: Long, rejected: String? = null): String {
+        usable(session(sessionId), rejected)?.let { return it }
         return refreshing.withLock {
             // Whoever had the lock before may have brought a new token already.
-            val session = store.current() ?: throw SessionEndedException()
+            val session = session(sessionId)
             usable(session, rejected) ?: refresh(session)
         }
     }
 
-    private fun usable(session: Session?, rejected: String?): String? =
-        session?.accessToken?.takeIf { it != rejected && clock.now() < session.expiresAt - ON_THE_WAY }
+    private suspend fun session(id: Long): Session = store.current()?.takeIf { it.id == id } ?: throw SessionEndedException()
+
+    private fun usable(session: Session, rejected: String?): String? =
+        session.accessToken.takeIf { it != rejected && clock.now() < session.expiresAt - ON_THE_WAY }
 
     private suspend fun refresh(session: Session): String {
         val tokens = try {
@@ -130,15 +133,16 @@ internal class Tokens @Inject constructor(
  */
 internal class SessionInterceptor @Inject constructor(private val tokens: Tokens) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
-        val token = token()
+        val session = checkNotNull(chain.request().tag(Session::class.java)) { "The call needs a @Tag parameter with the session" }
+        val token = token(session)
         val response = chain.proceedWith(token)
         if (response.code != 401) return response
         response.close()
-        return chain.proceedWith(token(rejected = token))
+        return chain.proceedWith(token(session, rejected = token))
     }
 
-    private fun token(rejected: String? = null): String = try {
-        runBlocking { tokens.valid(rejected) }
+    private fun token(session: Session, rejected: String? = null): String = try {
+        runBlocking { tokens.valid(session.id, rejected) }
     } catch (e: IOException) {
         throw e
     } catch (e: Exception) {

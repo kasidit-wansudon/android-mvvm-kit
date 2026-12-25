@@ -16,6 +16,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Tag
 
 @Serializable internal class Credentials(val email: String, val password: String)
 
@@ -50,13 +51,16 @@ internal interface AuthApi {
     suspend fun me(@Header("Authorization") authorization: String): UserResponse
 }
 
-/** Calls of the signed-in user. [SessionInterceptor] takes care of the token; nothing here has to know about it. */
+/**
+ * Calls of the signed-in user. [SessionInterceptor] takes care of the token. All it needs is the session in
+ * whose name a call is made; without it a call of one user could go out with the token of the next.
+ */
 internal interface UserApi {
     @GET("api/v1/users/me")
-    suspend fun me(): UserResponse
+    suspend fun me(@Tag session: Session): UserResponse
 
     @PUT("api/v1/users/me")
-    suspend fun update(@Body profile: ProfileRequest): UserResponse
+    suspend fun update(@Tag session: Session, @Body profile: ProfileRequest): UserResponse
 }
 
 internal class SessionEndedException : IOException("There is no session any more")

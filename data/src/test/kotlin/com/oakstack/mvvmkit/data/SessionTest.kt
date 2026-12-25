@@ -118,12 +118,13 @@ class SessionTest {
 
     @Test fun `twenty requests with an expired token refresh it once`() = test {
         signIn()
+        val session = store.current()!!
         server.expireAccessTokens() // only the server knows
-        (1..20).map { async(Dispatchers.IO) { userApi.me() } }.awaitAll()
+        (1..20).map { async(Dispatchers.IO) { userApi.me(session) } }.awaitAll()
         assertEquals(1, refreshes())
 
         clock.now += 56.seconds // both know that it is about to end
-        (1..20).map { async(Dispatchers.IO) { userApi.me() } }.awaitAll()
+        (1..20).map { async(Dispatchers.IO) { userApi.me(session) } }.awaitAll()
         assertEquals(2, refreshes())
         assertEquals(SessionState.SignedIn, sessions.state.first())
     }
@@ -197,7 +198,7 @@ class SessionTest {
         hold.awaitAnswer()
         signIn("somchai@example.com") // without signing out, which has to be enough
         hold.release()
-        request.await()
+        assertEquals(Outcome.Failure(Problem.SessionEnded), request.await())
         assertEquals(OK, profiles.refresh())
         assertEquals("Somchai", profiles.profile.first()?.name)
     }
@@ -207,11 +208,28 @@ class SessionTest {
         val hold = Hold("GET /api/v1/users/me")
         val request = async(Dispatchers.IO) { profiles.refresh() }
         hold.awaitAnswer()
+        val waiting = async(Dispatchers.IO) { profiles.update("Mali Srisuk", MALI) } // until the first request is done
+        withTimeoutOrNull(500) { waiting.join() }
         sessions.signOut()
         signIn("somchai@example.com")
         hold.release()
-        assertEquals(Outcome.Failure(Problem.SessionEnded), request.await())
+        assertEquals(List(2) { Outcome.Failure(Problem.SessionEnded) }, awaitAll(request, waiting))
+        assertEquals(0, server.requests.count { it.startsWith("PUT") })
         assertEquals("Somchai", profiles.profile.first()?.name)
+    }
+
+    @Test fun `a change of the last user is not repeated in the name of the next`() = test {
+        signIn()
+        server.expireAccessTokens()
+        val hold = Hold("PUT /api/v1/users/me")
+        val request = async(Dispatchers.IO) { profiles.update("Mali Srisuk", MALI) }
+        hold.awaitAnswer() // it is 401, so the app will try once more
+        signIn("somchai@example.com")
+        hold.release()
+        assertEquals(Outcome.Failure(Problem.SessionEnded), request.await())
+        assertEquals(OK, profiles.refresh())
+        assertEquals("Somchai", profiles.profile.first()?.name)
+        assertEquals(1, server.requests.count { it.startsWith("PUT") })
     }
 
     @Test fun `an old profile does not overwrite a change`() = test {
