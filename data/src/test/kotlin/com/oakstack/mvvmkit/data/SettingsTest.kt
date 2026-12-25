@@ -1,0 +1,27 @@
+package com.oakstack.mvvmkit.data
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.oakstack.mvvmkit.domain.Theme
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+
+class SettingsTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test fun `the theme is remembered, and one from another version of the app is ignored`() = runTest {
+        val preferences = PreferenceDataStoreFactory.create(scope = backgroundScope) { File(folder.root, "settings.preferences_pb") }
+        val settings = DefaultSettingsRepository(preferences)
+        assertEquals(Theme.System, settings.theme.first())
+        settings.setTheme(Theme.Dark)
+        assertEquals(Theme.Dark, DefaultSettingsRepository(preferences).theme.first())
+        preferences.edit { it[stringPreferencesKey("theme")] = "HighContrast" }
+        assertEquals(Theme.System, settings.theme.first())
+    }
+}
