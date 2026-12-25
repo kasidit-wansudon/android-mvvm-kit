@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "android-mvvm-kit"
-include(":data", ":domain", ":server")
+include(":app", ":data", ":domain", ":server")
