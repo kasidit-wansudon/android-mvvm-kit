@@ -7,6 +7,7 @@ import java.security.KeyStoreSpi
 import java.security.Provider
 import java.security.SecureRandom
 import java.security.Security
+import java.security.UnrecoverableKeyException
 import java.security.cert.Certificate
 import java.security.spec.AlgorithmParameterSpec
 import java.util.Collections
@@ -19,8 +20,12 @@ import javax.crypto.SecretKey
 object FakeAndroidKeyStore {
     var key: SecretKey? = null
 
+    /** The key is there but cannot be used, until it is deleted. */
+    var damaged = false
+
     fun install() {
         key = null
+        damaged = false
         Security.removeProvider("AndroidKeyStore")
         Security.addProvider(FakeProvider())
     }
@@ -41,8 +46,12 @@ object FakeAndroidKeyStore {
     }
 
     class Store : KeyStoreSpi() {
-        override fun engineGetKey(alias: String, password: CharArray?): Key? = key
-        override fun engineDeleteEntry(alias: String) { key = null }
+        override fun engineGetKey(alias: String, password: CharArray?): Key? =
+            if (damaged) throw UnrecoverableKeyException() else key
+        override fun engineDeleteEntry(alias: String) {
+            key = null
+            damaged = false
+        }
         override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
         override fun engineContainsAlias(alias: String) = key != null
         override fun engineIsKeyEntry(alias: String) = key != null

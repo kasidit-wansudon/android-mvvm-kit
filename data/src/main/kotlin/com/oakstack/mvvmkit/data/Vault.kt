@@ -27,7 +27,21 @@ internal interface Vault {
  * the device; that is also why it cannot be read after moving to a new phone.
  */
 internal class KeystoreVault @Inject constructor() : Vault {
-    override fun seal(text: String): ByteArray {
+    // A key can become unusable and stay in the Keystore. Nobody could sign in any more until it is replaced.
+    override fun seal(text: String): ByteArray = try {
+        encrypt(text)
+    } catch (_: GeneralSecurityException) {
+        encryptWithNewKey(text)
+    } catch (_: ProviderException) {
+        encryptWithNewKey(text)
+    }
+
+    private fun encryptWithNewKey(text: String): ByteArray {
+        keyStore().deleteEntry(ALIAS)
+        return encrypt(text)
+    }
+
+    private fun encrypt(text: String): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
         return cipher.iv + cipher.doFinal(text.encodeToByteArray())
     }
@@ -46,8 +60,7 @@ internal class KeystoreVault @Inject constructor() : Vault {
 
     @Synchronized
     private fun key(): SecretKey {
-        val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore().getKey(ALIAS, null) as? SecretKey)?.let { return it }
         val spec = KeyGenParameterSpec.Builder(ALIAS, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
             .setBlockModes(BLOCK_MODE_GCM)
             .setEncryptionPaddings(ENCRYPTION_PADDING_NONE)
@@ -55,6 +68,8 @@ internal class KeystoreVault @Inject constructor() : Vault {
             .build()
         return KeyGenerator.getInstance(KEY_ALGORITHM_AES, PROVIDER).apply { init(spec) }.generateKey()
     }
+
+    private fun keyStore() = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
     private companion object {
         const val PROVIDER = "AndroidKeyStore"

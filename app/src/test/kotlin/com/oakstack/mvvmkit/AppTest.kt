@@ -99,6 +99,11 @@ class AppTest {
         assertTrue(ui.activity.isFinishing, "there is nothing behind the login screen")
     }
 
+    @Test fun `a damaged key does not lock the user out`() {
+        FakeAndroidKeyStore.damaged = true
+        signIn()
+    }
+
     @Test fun `the profile is shown without a network`() {
         signIn()
         server.close()

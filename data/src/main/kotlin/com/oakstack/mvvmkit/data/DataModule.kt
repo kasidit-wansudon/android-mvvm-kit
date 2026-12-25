@@ -1,7 +1,9 @@
 package com.oakstack.mvvmkit.data
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
@@ -48,7 +50,7 @@ internal abstract class DataModule {
         @Provides fun sessionDao(database: AppDatabase): SessionDao = database.sessions()
 
         @Provides @Singleton fun preferences(@ApplicationContext context: Context) =
-            PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("settings") }
+            PreferenceDataStoreFactory.create(ReplaceFileCorruptionHandler { emptyPreferences() }) { context.preferencesDataStoreFile("settings") }
 
         @Provides @Singleton fun authApi(@ApiUrl url: String, json: Json): AuthApi = retrofit(url, json, OkHttpClient())
 
