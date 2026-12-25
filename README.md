@@ -45,7 +45,7 @@ model with one `StateFlow` and a composable. A use case is only written for rule
 ## The session
 
 All of it is in [Session.kt](data/src/main/kotlin/com/oakstack/mvvmkit/data/Session.kt), about 150 lines. No
-screen and no API method has to think of tokens.
+screen and no API method has to think of tokens; a method only takes the session it is called for, as a `@Tag`.
 
 - **One refresh at a time.** Good servers accept a refresh token once and end the session when it comes again.
   Five requests that notice an expired token together ask for one new token, not for five.
@@ -55,9 +55,12 @@ screen and no API method has to think of tokens.
   page of a hotel WiFi does not.
 - **Late answers change nothing.** Each write names the session it belongs to. If that is gone, because the
   user has signed out or somebody else has signed in, no row is hit.
+- **No request changes its owner.** A request that is repeated with a new token gets one of its own session or
+  none. A change that Mali has sent does not end up in the account of Somchai, who signed in meanwhile.
 - **No deadlock at five requests.** OkHttp runs five requests to one server at a time. If all of them wait for
   a new token, the request for it must not stand in the same queue; it has a client of its own.
-- **Tokens are encrypted** with a key in the Android Keystore. When the key is gone, the user signs in again.
+- **Tokens are encrypted** with a key in the Android Keystore. When the key is gone or cannot be used any more,
+  the user signs in again, with a new key.
 
 When the session ends, for whatever reason, the whole back stack is replaced in one place.
 
@@ -100,8 +103,10 @@ The pictures above come from Robolectric.
   the session. The user signs in again.
 - One account at a time.
 - A profile can only be changed with a network. Changes are not queued.
-- The first version of the database is the only one. For migrations see
-  [android-room-db](https://github.com/kasidit-wansudon/android-room-db).
+- Do not put `withTimeout` around a repository. If it runs out while Room 3.0.3 waits for a connection, Room
+  blocks the database until the app is started again. Room 3.1 repairs this;
+  [android-room-db](https://github.com/kasidit-wansudon/android-room-db) has a way around it.
+- The first version of the database is the only one. For migrations see the same repository.
 - Before you publish an app: set your own `applicationId` and package, `-PapiUrl` with HTTPS (release builds
   refuse plain HTTP), and signing. Shrinking with R8 is not set up.
 
